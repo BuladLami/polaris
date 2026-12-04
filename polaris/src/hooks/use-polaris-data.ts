@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { loadBundle, reloadBundle, type PolarisBundle } from "@/lib/dataset";
+import { logError, logFlow } from "@/lib/logger";
 
 export interface PolarisData {
   bundle: PolarisBundle | null;
@@ -25,19 +26,41 @@ export function usePolarisData(): PolarisData {
   useEffect(() => {
     let alive = true;
     loadBundle()
-      .then((b) => alive && setBundle(b))
-      .catch((err: Error) => alive && setLoadError(err.message));
+      .then((b) => {
+        if (!alive) return;
+        logFlow(
+          "session",
+          `Dataset ready: ${b.dataset.sites.length} scored sites, ` +
+            `${b.barangays.length} barangays`,
+        );
+        setBundle(b);
+      })
+      .catch((err: Error) => {
+        if (!alive) return;
+        logError("session", `Dataset load failed: ${err.message}`);
+        setLoadError(err.message);
+      });
     return () => {
       alive = false;
     };
   }, []);
 
   const refresh = useCallback(() => {
+    logFlow("session", "Refresh requested");
     setRefreshing(true);
     setLoadError(null);
     reloadBundle()
-      .then(setBundle)
-      .catch((err: Error) => setLoadError(err.message))
+      .then((b) => {
+        logFlow(
+          "session",
+          `Refresh complete: ${b.dataset.sites.length} scored sites`,
+        );
+        setBundle(b);
+      })
+      .catch((err: Error) => {
+        logError("session", `Refresh failed: ${err.message}`);
+        setLoadError(err.message);
+      })
       .finally(() => setRefreshing(false));
   }, []);
 

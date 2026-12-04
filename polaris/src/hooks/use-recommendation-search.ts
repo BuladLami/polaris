@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { LngLatBounds } from "@/lib/geo";
+import { logFlow, logWarn } from "@/lib/logger";
 import {
   DEFAULT_RADIUS_M,
   DEFAULT_TOP_N,
@@ -115,6 +116,10 @@ export function useRecommendationSearch({
   /** Drops a new search centre from a map click. */
   const setCentre = useCallback(
     (lat: number, lon: number) => {
+      logFlow("search", "Search centre set from map click", {
+        latitude: lat,
+        longitude: lon,
+      });
       setLatitude(lat.toFixed(6));
       setLongitude(lon.toFixed(6));
       invalidate();
@@ -123,6 +128,7 @@ export function useRecommendationSearch({
   );
 
   const clear = useCallback(() => {
+    logFlow("search", "Search cleared");
     setLatitude("");
     setLongitude("");
     invalidate();
@@ -135,12 +141,20 @@ export function useRecommendationSearch({
     const lon = point?.lon ?? Number.NaN;
     const radiusM = Number.parseFloat(radiusInput);
 
+    logFlow("search", "Search requested", {
+      latitude: point?.lat ?? latitude,
+      longitude: point?.lon ?? longitude,
+      radius_m: radiusM,
+      shortlist: shortlist.value,
+    });
+
     const failure =
       validateSearchPoint(sites, bounds, lat, lon) ??
       validateRadius(radiusM) ??
       (shortlist.valid ? null : SHORTLIST_SIZE_ERROR);
 
     if (failure) {
+      logWarn("search", `Search rejected: ${failure}`);
       setError(failure);
       return;
     }
@@ -153,6 +167,18 @@ export function useRecommendationSearch({
       shortlist.value,
       bufferM,
     );
+
+    logFlow("search", `Shortlist ready: ${ranked.length} site(s)`, {
+      in_radius: nextSummary.inRadius,
+      shoreline_excluded: nextSummary.shorelineExcluded,
+      hazard_excluded: nextSummary.hazardExcluded,
+      top: ranked.map((site) => ({
+        rank: site.localRank,
+        site_id: site.site_id,
+        score: site.score,
+        distance_m: Math.round(site.distanceFromCentreM),
+      })),
+    });
 
     setError(null);
     setResults(ranked);

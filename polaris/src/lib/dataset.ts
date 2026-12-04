@@ -2,6 +2,7 @@ import type { FeatureCollection } from "geojson";
 
 import { indexFacilities, type FacilityCollection } from "@/lib/facilities";
 import { isInsideGeometry } from "@/lib/geo";
+import { logFlow, logWarn } from "@/lib/logger";
 import { RETIRED_CLASS_LABELS } from "@/lib/suitability";
 import type { PolarisDataset, SuitabilityClass } from "@/types/polaris";
 
@@ -73,7 +74,7 @@ async function getOptionalJson<T>(
   } catch {
     // Boundary/coastline are cartographic garnish — the app is fully usable
     // without them, so a missing file must not block the scored sites.
-    console.warn(`[POLARIS] optional layer "${path}" unavailable`);
+    logWarn("data", `Optional layer unavailable: ${path}`);
     return null;
   }
 }
@@ -151,11 +152,11 @@ function facilitiesWithinBoundary(
 
   if (kept.length === facilities.features.length) return facilities;
 
-  console.info(
-    `[POLARIS] facilities layer: showing ${kept.length} of ` +
-      `${facilities.features.length} (dropped ` +
-      `${facilities.features.length - kept.length} outside Talomo)`,
-  );
+  logFlow("data", "Facilities clipped to the district boundary", {
+    shown: kept.length,
+    total: facilities.features.length,
+    dropped_outside_talomo: facilities.features.length - kept.length,
+  });
 
   return { ...facilities, features: kept };
 }
@@ -191,7 +192,10 @@ export function normalizeClassLabels(dataset: PolarisDataset): PolarisDataset {
 }
 
 async function fetchBundle(force: boolean): Promise<PolarisBundle> {
+  const startedAt = performance.now();
   const cacheBust = force ? `?t=${Date.now()}` : "";
+
+  logFlow("data", force ? "Reloading data bundle" : "Loading data bundle");
 
   const [raw, boundary, coastline, facilities, tiles] = await Promise.all([
     getJson<PolarisDataset>("candidate_sites.json", cacheBust),
@@ -210,7 +214,7 @@ async function fetchBundle(force: boolean): Promise<PolarisBundle> {
   }
   const dataset = normalizeClassLabels(raw);
 
-  return {
+  const bundle: PolarisBundle = {
     dataset,
     boundary,
     coastline,
@@ -219,6 +223,16 @@ async function fetchBundle(force: boolean): Promise<PolarisBundle> {
     barangays: deriveBarangays(dataset),
     loadedAt: new Date(),
   };
+
+  logFlow("data", `Bundle ready in ${Math.round(performance.now() - startedAt)} ms`, {
+    sites: bundle.dataset.sites.length,
+    barangays: bundle.barangays.length,
+    boundary_features: bundle.boundary?.features.length ?? 0,
+    facilities: bundle.facilities?.features.length ?? 0,
+    tiles: bundle.tiles?.features.length ?? 0,
+  });
+
+  return bundle;
 }
 
 /** Loads the bundle once; subsequent calls resolve from the module cache. */

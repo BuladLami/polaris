@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 
 import { findNearestSite, type LngLatBounds } from "@/lib/geo";
+import { logFlow, logWarn } from "@/lib/logger";
 import { parseCoordinates, validateSearchPoint } from "@/lib/search";
 import type { EvaluationResult, Site } from "@/types/polaris";
 
@@ -38,6 +39,7 @@ export function useSiteEvaluation({ sites, bounds }: SiteEvaluationOptions) {
     (lat: number, lon: number) => {
       const failure = validateSearchPoint(sites, bounds, lat, lon);
       if (failure) {
+        logWarn("evaluate", `Evaluation rejected: ${failure}`);
         setError(failure);
         setResult(null);
         return;
@@ -45,10 +47,21 @@ export function useSiteEvaluation({ sites, bounds }: SiteEvaluationOptions) {
 
       const nearest = findNearestSite(sites, lat, lon);
       if (!nearest) {
+        logWarn("evaluate", "Evaluation rejected: no scored sites loaded");
         setError("No scored sites are loaded yet.");
         setResult(null);
         return;
       }
+
+      const outsideCoverage = nearest.distanceM > COVERAGE_WARNING_M;
+
+      logFlow("evaluate", "Evaluation ready", {
+        site_id: nearest.site.site_id,
+        score: nearest.site.score,
+        suitability_class: nearest.site.suitability_class,
+        distance_m: Math.round(nearest.distanceM),
+        outside_coverage: outsideCoverage,
+      });
 
       setError(null);
       setResult({
@@ -56,7 +69,7 @@ export function useSiteEvaluation({ sites, bounds }: SiteEvaluationOptions) {
         longitude: lon,
         site: nearest.site,
         distanceM: nearest.distanceM,
-        outsideCoverage: nearest.distanceM > COVERAGE_WARNING_M,
+        outsideCoverage,
       });
     },
     [sites, bounds],
@@ -65,6 +78,10 @@ export function useSiteEvaluation({ sites, bounds }: SiteEvaluationOptions) {
   /** Map click: record the point and evaluate it immediately. */
   const evaluatePoint = useCallback(
     (lat: number, lon: number) => {
+      logFlow("evaluate", "Point set from map click", {
+        latitude: lat,
+        longitude: lon,
+      });
       setLatitude(lat.toFixed(6));
       setLongitude(lon.toFixed(6));
       evaluateAt(lat, lon);
@@ -75,10 +92,15 @@ export function useSiteEvaluation({ sites, bounds }: SiteEvaluationOptions) {
   /** Re-runs against whatever is currently typed in the coordinate fields. */
   const run = useCallback(() => {
     const typed = parseCoordinates(latitude, longitude);
+    logFlow("evaluate", "Evaluation requested", {
+      latitude: typed?.lat ?? latitude,
+      longitude: typed?.lon ?? longitude,
+    });
     evaluateAt(typed?.lat ?? Number.NaN, typed?.lon ?? Number.NaN);
   }, [evaluateAt, latitude, longitude]);
 
   const clear = useCallback(() => {
+    logFlow("evaluate", "Evaluation cleared");
     setLatitude("");
     setLongitude("");
     setResult(null);

@@ -23,6 +23,7 @@ import { useTheme } from "@/hooks/use-theme";
 import { useHazardLayers } from "@/hooks/use-hazard-layers";
 import { HAZARD_TOGGLES_OFF, toggleHazard, type HazardToggles } from "@/lib/hazards";
 import { boundsOfFeatures, boundsOfSites } from "@/lib/geo";
+import { logFlow } from "@/lib/logger";
 import { framePadding } from "@/lib/map-view";
 import {
   MAX_RADIUS_M,
@@ -212,6 +213,13 @@ export default function App() {
 
   const handlePickLocation = useCallback(
     (lat: number, lon: number) => {
+      logFlow(
+        "map",
+        isRecommendation
+          ? "Map click routed to recommendation search"
+          : "Map click routed to site evaluation",
+        { latitude: lat, longitude: lon },
+      );
       if (isRecommendation) setCentre(lat, lon);
       else evaluatePoint(lat, lon);
     },
@@ -226,10 +234,11 @@ export default function App() {
    * the shortlist together — they only ever make sense as a set.
    */
   const handleClear = useCallback(() => {
+    logFlow("app", `Cleared ${mode} mode`);
     clearActiveMode();
     setSelectedSiteId(null);
     showDistrict();
-  }, [clearActiveMode, showDistrict]);
+  }, [clearActiveMode, mode, showDistrict]);
 
   /**
    * The header brand acts as a home link, so it returns a genuinely clean slate
@@ -240,6 +249,7 @@ export default function App() {
   const { clear: clearEvaluation } = evaluation;
 
   const handleGoHome = useCallback(() => {
+    logFlow("app", "Returned to the welcome screen");
     clearSearch();
     clearEvaluation();
     setSelectedSiteId(null);
@@ -260,20 +270,26 @@ export default function App() {
   const requestModeChange = useCallback(
     (next: AppMode) => {
       if (next === mode) return;
-      if (activeHasWork) setPendingMode(next);
-      else setMode(next);
+      logFlow("mode", `Switch requested: ${mode} -> ${next}`);
+      if (activeHasWork) {
+        logFlow("mode", "Confirmation required to discard current work");
+        setPendingMode(next);
+      } else {
+        setMode(next);
+      }
     },
     [mode, activeHasWork],
   );
 
   const confirmModeChange = useCallback(() => {
     if (!pendingMode) return;
+    logFlow("mode", `Mode switched: ${mode} -> ${pendingMode}`);
     clearActiveMode();
     setSelectedSiteId(null);
     setMode(pendingMode);
     setPendingMode(null);
     showDistrict();
-  }, [pendingMode, clearActiveMode, showDistrict]);
+  }, [mode, pendingMode, clearActiveMode, showDistrict]);
 
   const modeChangeConsequences = isRecommendation
     ? [
@@ -301,6 +317,7 @@ export default function App() {
             metadata={metadata}
             siteCount={sites.length}
             onEnter={(m) => {
+              logFlow("mode", `Entering ${m} mode`);
               setMode(m);
               setShowWelcome(false);
             }}
